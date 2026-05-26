@@ -1,37 +1,75 @@
 package com.example.demohttps.start.spring.io;
 
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.web.bind.annotation.CrossOrigin;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.web.bind.annotation.*;
 
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/users")
-@CrossOrigin(origins = "http://localhost:3000")
 public class UserController {
+
+    @Autowired
+    private AuthenticationManager authenticationManager;
 
     @Autowired
     private UserRepository userRepository;
 
-    // 1. Крок: Перевірка при вході
-    @GetMapping("/check")
-    public User checkUser(@RequestParam String email, @RequestParam String password) {
-        return userRepository.findByEmail(email)
-                .filter(u -> u.getPassword().equals(password)) // Перевірка пароля
-                .orElseThrow(() -> new RuntimeException("Користувача не знайдено або пароль невірний"));
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
+    // Реєстрація нового користувача з шифруванням пароля
+    @PostMapping("/register")
+    public ResponseEntity<?> registerUser(@RequestBody User user) {
+        try {
+            if (userRepository.findByEmail(user.getEmail()).isPresent()) {
+                return ResponseEntity.badRequest().body("Користувач з таким email вже існує!");
+            }
+
+            String hashedPassword = passwordEncoder.encode(user.getPassword());
+            user.setPassword(hashedPassword);
+
+            User savedUser = userRepository.save(user);
+            savedUser.setPassword(null); // Безпека: приховуємо пароль у відповіді
+            
+            return ResponseEntity.ok(savedUser);
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body("Помилка реєстрації: " + e.getMessage());
+        }
     }
 
-    // 2. Крок: Реєстрація, якщо користувача не існує
-    @PostMapping("/register")
-    public User registerUser(@RequestBody User user) {
-        if (userRepository.findByEmail(user.getEmail()).isPresent()) {
-            throw new RuntimeException("Цей Email вже зайнятий!");
+    // Вхід користувача та примусове збереження контексту автентифікації в сесію
+    @PostMapping("/check")
+    public ResponseEntity<?> loginUser(@RequestBody Map<String, String> loginRequest, jakarta.servlet.http.HttpServletRequest request) {
+        String email = loginRequest.get("email");
+        String password = loginRequest.get("password");
+
+        try {
+            // Перевірка через AuthenticationManager
+            Authentication authentication = authenticationManager.authenticate(
+                new UsernamePasswordAuthenticationToken(email, password)
+            );
+
+            // Записуємо автентифікацію в глобальний контекст безпеки
+            org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(authentication);
+            
+            // Примусово зберігаємо контекст у сесії сервлета, щоб Spring Boot не втрачав його на наступних POST-запитах
+            jakarta.servlet.http.HttpSession session = request.getSession(true);
+            session.setAttribute("SPRING_SECURITY_CONTEXT", org.springframework.security.core.context.SecurityContextHolder.getContext());
+
+            // Дістаємо дані користувача з бази
+            User user = userRepository.findByEmail(email).get();
+            user.setPassword(null); // Зануляємо пароль
+            
+            return ResponseEntity.ok(user);
+
+        } catch (Exception e) {
+            return ResponseEntity.status(401).body("Невірний email або пароль");
         }
-        return userRepository.save(user);
     }
 }

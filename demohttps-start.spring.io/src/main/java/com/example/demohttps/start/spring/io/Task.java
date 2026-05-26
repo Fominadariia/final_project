@@ -7,9 +7,10 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import com.fasterxml.jackson.annotation.JsonBackReference;
 
 @Entity
-@Table(name = "tasks") // Назва таблиці в PostgreSQL
+@Table(name = "tasks")
 public class Task {
 
     @Id
@@ -18,15 +19,21 @@ public class Task {
 
     private String title;
     private String taskDate;
-    private String priority; // Обов'язково String для тексту (Низький/Середній/Високий)
+    private String priority; // Високий/Середній/Низький
     private boolean completed;
 
-    // Зв'язок з користувачем
+    // Тип задачі: "TASK" (автономна) або "SUBTASK" (підзадача в епіку)
+    private String taskType = "TASK";
+
     @ManyToOne
-    @JoinColumn(name = "user_id") // Ця колонка автоматично створиться в базі
+    @JoinColumn(name = "user_id")
     private User user;
 
-    // Конструктор за замовчуванням (потрібен для Hibernate)
+    @ManyToOne
+    @JoinColumn(name = "epic_id")
+    @JsonBackReference // Запобігає нескінченній рекурсії в JSON разом з Epic
+    private Epic epic;
+
     public Task() {}
 
     // Геттери та Сеттери
@@ -47,4 +54,10 @@ public class Task {
 
     public User getUser() { return user; }
     public void setUser(User user) { this.user = user; }
+
+    public String getTaskType() { return taskType; }
+    public void setTaskType(String taskType) { this.taskType = taskType; }
+
+    public Epic getEpic() { return epic; }
+    public void setEpic(Epic epic) { this.epic = epic; }
 }
